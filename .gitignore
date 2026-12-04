@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual env / IDE
+.venv/
+venv/
+.env
+.idea/
+.vscode/
+*.swp
+
+# Nested / accidental repos
+Multimodal-FakeNews-Assistant/
+**/.__delete_me__/
+
+# Large weights & checkpoints (do not commit)
+bert-base-chinese/
+checkpoints/
+outputs/
+runs/
+wandb/
+*.pth
+*.pt
+*.bin
+*.safetensors
+*.h5
+*.msgpack
+*.onnx
+
+# Generated / local caches
+logs/
+tmp/
+outputs/
+sample_image.jpg
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,9 @@
+mode: mock   # mock | vlm
+model_name_or_path: "Qwen/Qwen2.5-VL-7B-Instruct"
+lora_path: null
+load_4bit: true
+max_new_tokens: 512
+video_num_frames: 6
+server:
+  host: "127.0.0.1"
+  port: 8787

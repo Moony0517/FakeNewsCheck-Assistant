@@ -1,0 +1,22 @@
+# Core (Demo / 数据 / 评估)
+torch>=2.1.0
+torchvision>=0.16.0
+transformers>=4.45.0
+accelerate>=0.33.0
+peft>=0.12.0
+pillow>=9.0.0
+numpy>=1.23.0
+tqdm>=4.65.0
+scikit-learn>=1.2.0
+PyYAML>=6.0
+gradio>=4.44.0
+
+# QLoRA 量化（Linux/部分 Windows 环境；不可用时可先 --mode mock）
+bitsandbytes>=0.43.0; platform_system != "Windows"
+
+# Optional: video / Judge API / Qwen 视觉工具 / HF 数据集
+imageio>=2.34.0
+imageio-ffmpeg>=0.5.1
+openai>=1.40.0
+qwen-vl-utils>=0.0.8
+datasets>=2.19.0
