@@ -10,25 +10,27 @@ from __future__ import annotations
 import re
 from typing import Dict, Iterable, List, Optional
 
+from ..utils.prompts import clean_markdown
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
 VERDICT_TO_ID = {"真实": 0, "虚假": 1, "存疑": -1}
 
-_VERDICT_RE = re.compile(r"推理结论\s*[:：]\s*[\*\s]*(真实|虚假|存疑)")
+_VERDICT_RE = re.compile(r"推理结论\s*[:：]?\s*[-•·*\s]*(真实|虚假|存疑)")
+_CONF_RE = re.compile(r"置信度\s*[:：]?\s*[-•·*\s]*(\d{1,3})")
 
 
 def parse_verdict(text: Optional[str]) -> Optional[int]:
     """解析“推理结论：真实/虚假/存疑”。取最后一次出现；失败返回 None。"""
     if not text:
         return None
-    matches = _VERDICT_RE.findall(text)
+    matches = _VERDICT_RE.findall(clean_markdown(text))
     if not matches:
         return None
     return VERDICT_TO_ID[matches[-1]]
 
 
 def parse_confidence(text: Optional[str]) -> Optional[int]:
-    m = re.findall(r"置信度\s*[:：]\s*[\*\s]*(\d{1,3})", text or "")
+    m = _CONF_RE.findall(clean_markdown(text or ""))
     if not m:
         return None
     return max(0, min(100, int(m[-1])))

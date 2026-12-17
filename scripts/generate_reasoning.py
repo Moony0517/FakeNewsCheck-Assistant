@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT))
 from src.eval.metrics import parse_verdict
 from src.train.data import read_jsonl
 from src.utils.images import load_image
-from src.utils.prompts import SECTION_KEYS, SYSTEM_PROMPT
+from src.utils.prompts import SECTION_KEYS, SYSTEM_PROMPT, clean_markdown
 
 LABEL_TEXT = {0: "真实", 1: "虚假"}
 LEAK_WORDS = ("参考标签", "内部参考", "已知标签", "标签为", "根据标签")
@@ -50,7 +50,16 @@ HINT = (
     "请你像独立核查员一样，只依据你在图片中真实观察到的内容与文本本身，写出支持该结论的具体证据"
     "（如人物/场景/文字/时间线索、图文是否对应、措辞与来源问题）。\n"
     "不要编造图中看不到的细节；如果图像信息不足以支撑该结论，请在“可疑信号/置信度”中如实说明不确定性，"
-    "并把“推理结论”写为“存疑”。"
+    "并把“推理结论”写为“存疑”。\n"
+    "\n【输出格式（必须严格遵守）】\n"
+    "只输出纯文本：不要 Markdown（不要 ** 加粗、# 标题、- 或 * 列表符号），不要开场白和总结。\n"
+    "恰好五段，每段一行，以“序号. 小节名：”开头；每段不超过两句话，全文不超过 400 字。示例：\n"
+    "1. 图像观察：……\n"
+    "2. 图文一致性：……\n"
+    "3. 可疑信号：……\n"
+    "4. 推理结论：真实\n"
+    "5. 置信度：85。一句话依据\n"
+    "第 4 行冒号后只写“真实”“虚假”“存疑”之一，不要其他文字。"
 )
 
 
@@ -96,12 +105,30 @@ def validate_answer(answer: str, label: int) -> Tuple[bool, str]:
     return True, "ok"
 
 
-def call_teacher(client, model: str, messages: List[Dict], retries: int = 3, **kw) -> str:
+def call_teacher(
+    client,
+    model: str,
+    messages: List[Dict],
+    retries: int = 3,
+    max_tokens: int = 700,
+    stream: bool = False,
+    **kw,
+) -> str:
     last: Optional[Exception] = None
     for i in range(retries):
         try:
+            if stream:  # Omni 等模型只支持流式
+                parts = []
+                resp = client.chat.completions.create(
+                    model=model, messages=messages, temperature=0.3,
+                    max_tokens=max_tokens, stream=True, **kw,
+                )
+                for chunk in resp:
+                    if chunk.choices and chunk.choices[0].delta.content:
+                        parts.append(chunk.choices[0].delta.content)
+                return "".join(parts).strip()
             r = client.chat.completions.create(
-                model=model, messages=messages, temperature=0.3, max_tokens=700, **kw
+                model=model, messages=messages, temperature=0.3, max_tokens=max_tokens, **kw
             )
             return (r.choices[0].message.content or "").strip()
         except Exception as e:  # noqa: BLE001
@@ -118,6 +145,13 @@ def main():
     p.add_argument("--model", default=os.getenv("TEACHER_MODEL", "gpt-4o"))
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--max-tokens", type=int, default=700, help="输出上限；若模型带思考模式，需调大（如 2000）")
+    p.add_argument("--stream", action="store_true", help="使用流式调用（Qwen-Omni 系列必需）")
+    p.add_argument(
+        "--no-thinking",
+        action="store_true",
+        help="关闭 Qwen3 系列的思考模式（DashScope 的 enable_thinking=false），节省 token 且避免截断",
+    )
     p.add_argument("--dry-run", action="store_true", help="只打印第一条请求的文本部分，不调用 API")
     args = p.parse_args()
 
@@ -146,7 +180,13 @@ def main():
     client = OpenAI(base_url=os.getenv("OPENAI_BASE_URL") or None)
 
     def work(it: Dict):
-        ans = call_teacher(client, args.model, build_teacher_messages(it))
+        extra = {"extra_body": {"enable_thinking": False}} if args.no_thinking else {}
+        ans = clean_markdown(
+            call_teacher(
+                client, args.model, build_teacher_messages(it),
+                max_tokens=args.max_tokens, stream=args.stream, **extra,
+            )
+        )
         ok, why = validate_answer(ans, it["label"])
         return it, ans, ok, why
 

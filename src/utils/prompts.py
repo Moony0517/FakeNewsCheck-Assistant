@@ -38,6 +38,17 @@ _USER_TEXT_MARK = "【新闻文本】"
 _USER_TAIL_MARK = "请结合配图"
 
 
+def clean_markdown(text: str) -> str:
+    """去掉 Markdown 装饰（加粗/标题/缩进）与“1. 图像观察”之前的开场白，得到纯文本答案。"""
+    t = (text or "").replace("**", "").replace("__", "")
+    t = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*", "", t)
+    t = re.sub(r"(?m)^[ \t]+", "", t)
+    m = re.search(r"(?m)^1[\.、．]\s*图像观察", t)
+    if m:
+        t = t[m.start():]
+    return t.strip()
+
+
 def build_user_prompt(
     news_text: str,
     question: Optional[str] = None,

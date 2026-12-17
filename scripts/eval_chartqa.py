@@ -30,6 +30,7 @@ def main():
     p.add_argument("--model", default="Qwen/Qwen2.5-VL-7B-Instruct")
     p.add_argument("--lora", default=None)
     p.add_argument("--no-4bit", action="store_true")
+    p.add_argument("--max-pixels", type=int, default=None, help="需与训练时一致")
     p.add_argument("--num-samples", type=int, default=200)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--tag", default="base")
@@ -42,7 +43,7 @@ def main():
 
     asst = FakeNewsVerificationAssistant(
         mode=args.mode, model_name_or_path=args.model, lora_path=args.lora,
-        load_4bit=not args.no_4bit, max_new_tokens=32,
+        load_4bit=not args.no_4bit, max_new_tokens=32, max_pixels=args.max_pixels,
     )
 
     rows, correct = [], {"human": [0, 0], "machine": [0, 0]}

@@ -38,6 +38,7 @@ def main():
     p.add_argument("--lora", default=None)
     p.add_argument("--judge", choices=["rule", "openai"], default=None)
     p.add_argument("--judge-model", default=None)
+    p.add_argument("--max-pixels", type=int, default=None, help="需与训练时一致")
     p.add_argument("--test-jsonl", default=None)
     p.add_argument("--tag", default="default", help="结果输出到 outputs/eval/<tag>/")
     p.add_argument("--limit", type=int, default=0, help="最多评估样本数，0=全部")
@@ -62,7 +63,7 @@ def main():
         lora_path=args.lora or a.get("lora_path"),
         load_4bit=a.get("load_4bit", True),
         max_new_tokens=a.get("max_new_tokens", 512),
-        max_pixels=a.get("max_pixels"),
+        max_pixels=args.max_pixels or a.get("max_pixels"),
     )
 
     y_true, y_pred, judge_scores, predictions = [], [], [], []

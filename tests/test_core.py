@@ -35,6 +35,24 @@ def test_parse_verdict_takes_last_and_ignores_noise():
     assert parse_confidence("5. 置信度：72。依据…") == 72
 
 
+def test_parse_markdown_style_outputs():
+    # 教师 / 基座模型的真实输出风格：加粗标题、换行后列表项、小标题、开场白
+    a = "1. **图像观察**：\n   - x\n\n   4. **推理结论**：\n      - **真实**。\n   5. **置信度**：\n      - **98**。"
+    assert parse_verdict(a) == 0 and parse_confidence(a) == 98
+    b = "基于您提供的图片，以下是核查：\n### 1. 图像观察\n...\n4. 推理结论：**存疑**\n5. 置信度：60"
+    assert parse_verdict(b) == -1
+    c = "#### 4. 推理结论\n虚假\n#### 5. 置信度\n80%"
+    assert parse_verdict(c) == 1
+    assert parse_verdict("4. 推理结论：综合来看内容可信") is None
+
+
+def test_clean_markdown_strips_preamble_and_bold():
+    from src.utils.prompts import clean_markdown
+
+    out = clean_markdown("好的，如下：\n### 1. 图像观察\n  **x**\n2. 图文一致性：y")
+    assert out.startswith("1. 图像观察") and "**" not in out and "\n  " not in out
+
+
 def test_unparsed_and_uncertain_count_as_wrong():
     m = compute_classification_metrics([0, 1, 1, 0], [0, 1, None, -1])
     assert m["coverage"] == 0.5

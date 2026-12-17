@@ -16,25 +16,27 @@
     "dropped": {
       "leak_from_other_split": 30
     },
-    "resplit_from_train": 16,
-    "kept": 17,
+    "resplit_from_train": 15,
+    "kept": 16,
     "label_counts": {
       "1": 9,
-      "0": 8
+      "0": 7
     },
     "answer_source": {
-      "bootstrap_template": 17
+      "teacher:qwen3.8-flash": 16
     }
   },
   "train": {
-    "dropped": {},
-    "kept": 84,
+    "dropped": {
+      "no_teacher_answer": 4
+    },
+    "kept": 81,
     "label_counts": {
-      "0": 42,
+      "0": 39,
       "1": 42
     },
     "answer_source": {
-      "bootstrap_template": 84
+      "teacher:qwen3.8-flash": 81
     }
   }
 }
