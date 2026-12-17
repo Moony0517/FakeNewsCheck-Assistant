@@ -63,6 +63,7 @@ def prepare(num_samples: int, output_dir: Path) -> None:
             ],
             "meta": {
                 "source": "VLDBench",
+                "answer_source": "bootstrap_template",
                 "multimodal_label": label_raw,
             },
         }

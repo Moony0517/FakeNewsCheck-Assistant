@@ -1,9 +1,65 @@
-"""加载 Qwen2.5-VL（可选 QLoRA / LoRA 适配器）。"""
+"""加载 Qwen2.5-VL（可选 4bit 量化 / LoRA 适配器），训练与推理共用。"""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+
+# 4bit 量化时保持视觉塔（含 merger 投影层）为 bf16：
+#   - 视觉特征更准；
+#   - 才能把投影层作为可训练模块（课程消融点：更新投影层）。
+VISION_MODULES = ["visual"]
+
+DEFAULT_MIN_PIXELS = 256 * 28 * 28
+DEFAULT_MAX_PIXELS = 768 * 28 * 28  # 约 600K 像素；显存紧张可调小
+
+
+def dtype_kwarg(dtype) -> Dict[str, Any]:
+    """transformers>=4.56 将 torch_dtype 改名为 dtype。"""
+    import transformers
+    from packaging.version import Version
+
+    key = "dtype" if Version(transformers.__version__) >= Version("4.56.0") else "torch_dtype"
+    return {key: dtype}
+
+
+def get_model_class():
+    try:
+        from transformers import Qwen2_5_VLForConditionalGeneration as ModelCls
+    except ImportError as exc:
+        raise ImportError(
+            "需要 transformers>=4.49 才支持 Qwen2.5-VL，请执行: pip install -U transformers"
+        ) from exc
+    return ModelCls
+
+
+def build_bnb_config(compute_dtype):
+    from transformers import BitsAndBytesConfig
+
+    return BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_compute_dtype=compute_dtype,
+        bnb_4bit_use_double_quant=True,
+        bnb_4bit_quant_type="nf4",
+        llm_int8_skip_modules=VISION_MODULES + ["lm_head"],
+    )
+
+
+def load_processor(
+    model_name_or_path: str,
+    min_pixels: int = DEFAULT_MIN_PIXELS,
+    max_pixels: int = DEFAULT_MAX_PIXELS,
+):
+    from transformers import AutoProcessor
+
+    processor = AutoProcessor.from_pretrained(model_name_or_path)
+    # 兼容 4.x（min_pixels/max_pixels 属性）与 5.x（size 字典）
+    ip = processor.image_processor
+    ip.size = {"shortest_edge": int(min_pixels), "longest_edge": int(max_pixels)}
+    if hasattr(ip, "min_pixels"):
+        ip.min_pixels = int(min_pixels)
+    if hasattr(ip, "max_pixels"):
+        ip.max_pixels = int(max_pixels)
+    return processor
 
 
 def load_qwen_vl_model(
@@ -13,14 +69,11 @@ def load_qwen_vl_model(
     device_map: str = "auto",
     lora_path: Optional[str] = None,
     torch_dtype: str = "bfloat16",
+    min_pixels: int = DEFAULT_MIN_PIXELS,
+    max_pixels: int = DEFAULT_MAX_PIXELS,
 ) -> Tuple[Any, Any]:
-    """
-    返回 (model, processor)。
-
-    依赖：transformers>=4.45, peft, bitsandbytes(可选 4bit), qwen-vl-utils(可选)
-    """
+    """返回 (model, processor)，已 eval()。"""
     import torch
-    from transformers import AutoProcessor
 
     dtype = {
         "bfloat16": torch.bfloat16,
@@ -28,38 +81,18 @@ def load_qwen_vl_model(
         "float32": torch.float32,
     }.get(torch_dtype, torch.bfloat16)
 
-    processor = AutoProcessor.from_pretrained(model_name_or_path, trust_remote_code=True)
+    processor = load_processor(model_name_or_path, min_pixels, max_pixels)
 
-    model_kwargs: Dict[str, Any] = {
-        "trust_remote_code": True,
-        "device_map": device_map,
-    }
-
+    kwargs: Dict[str, Any] = {"device_map": device_map, **dtype_kwarg(dtype)}
     if load_4bit:
-        from transformers import BitsAndBytesConfig
+        kwargs["quantization_config"] = build_bnb_config(dtype)
 
-        model_kwargs["quantization_config"] = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_compute_dtype=dtype,
-            bnb_4bit_use_double_quant=True,
-            bnb_4bit_quant_type="nf4",
-        )
-    else:
-        model_kwargs["torch_dtype"] = dtype
-
-    # Qwen2.5-VL 在新版 transformers 中对应 AutoModelForVision2Seq / 专用类
-    try:
-        from transformers import Qwen2_5_VLForConditionalGeneration as ModelCls
-    except ImportError:
-        from transformers import AutoModelForVision2Seq as ModelCls
-
-    model = ModelCls.from_pretrained(model_name_or_path, **model_kwargs)
+    model = get_model_class().from_pretrained(model_name_or_path, **kwargs)
 
     if lora_path:
         from peft import PeftModel
 
-        lora_path = str(Path(lora_path))
-        model = PeftModel.from_pretrained(model, lora_path)
+        model = PeftModel.from_pretrained(model, str(lora_path))
 
     model.eval()
     return model, processor

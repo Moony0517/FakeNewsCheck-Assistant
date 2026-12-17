@@ -2,16 +2,13 @@ data:
   test_jsonl: "data/instruct/test.jsonl"
 
 assistant:
-  mode: mock   # mock | vlm
+  mode: vlm              # mock 的指标无意义，仅用于联调
   model_name_or_path: "Qwen/Qwen2.5-VL-7B-Instruct"
-  lora_path: null
+  lora_path: null        # 评估微调模型时用 --lora 指定
   load_4bit: true
   max_new_tokens: 512
+  max_pixels: null       # 与训练保持一致（默认 602112）
 
 judge:
-  backend: rule   # rule | openai
+  backend: rule          # rule(仅格式) | openai(GPT-4o / 兼容接口，评估推理质量)
   model: "gpt-4o"
-
-output:
-  predictions_path: "outputs/eval/predictions.jsonl"
-  metrics_path: "outputs/eval/metrics.json"

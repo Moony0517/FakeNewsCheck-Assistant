@@ -1,8 +1,10 @@
-mode: mock   # mock | vlm
+# Demo 默认配置（命令行参数优先）
+mode: mock          # mock | vlm
 model_name_or_path: "Qwen/Qwen2.5-VL-7B-Instruct"
-lora_path: null
+lora_path: null     # 例如 outputs/qwen25vl-qlora-r16/lora_adapter
 load_4bit: true
 max_new_tokens: 512
+max_pixels: null    # null = 默认 602112；显存紧张可调小
 video_num_frames: 6
 server:
   host: "127.0.0.1"

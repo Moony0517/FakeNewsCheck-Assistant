@@ -1,10 +1,21 @@
-"""在测试集上评估：检测 F1 + LLM-as-Judge 推理质量。"""
+"""
+测试集评估：检测 F1/准确率 + LLM-as-Judge 推理质量。
+
+示例:
+  # 零样本基座
+  python scripts/run_eval.py --mode vlm --tag zeroshot --judge openai
+  # 微调后
+  python scripts/run_eval.py --mode vlm --lora outputs/qwen25vl-qlora-r16/lora_adapter --tag r16 --judge openai
+  # 流程联调（mock 指标无意义）
+  python scripts/run_eval.py --mode mock --limit 10
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+import traceback
 from pathlib import Path
 
 import yaml
@@ -13,106 +24,107 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.eval.llm_judge import judge_reasoning
-from src.eval.metrics import compute_classification_metrics, parse_verdict
+from src.eval.metrics import compute_classification_metrics, parse_confidence, parse_verdict
 from src.inference.assistant import FakeNewsVerificationAssistant
+from src.train.data import read_jsonl
+from src.utils.prompts import extract_news_text
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default=str(ROOT / "configs" / "eval.yaml"))
-    parser.add_argument("--limit", type=int, default=20, help="最多评估样本数（初始仓库默认小规模）")
-    args = parser.parse_args()
+    p = argparse.ArgumentParser()
+    p.add_argument("--config", default=str(ROOT / "configs" / "eval.yaml"))
+    p.add_argument("--mode", choices=["mock", "vlm"], default=None)
+    p.add_argument("--model", default=None)
+    p.add_argument("--lora", default=None)
+    p.add_argument("--judge", choices=["rule", "openai"], default=None)
+    p.add_argument("--judge-model", default=None)
+    p.add_argument("--test-jsonl", default=None)
+    p.add_argument("--tag", default="default", help="结果输出到 outputs/eval/<tag>/")
+    p.add_argument("--limit", type=int, default=0, help="最多评估样本数，0=全部")
+    args = p.parse_args()
 
-    with open(args.config, "r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
-
-    test_path = Path(cfg["data"]["test_jsonl"])
+    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    a = cfg["assistant"]
+    mode = args.mode or a.get("mode", "mock")
+    judge_backend = args.judge or cfg.get("judge", {}).get("backend", "rule")
+    judge_model = args.judge_model or cfg.get("judge", {}).get("model", "gpt-4o")
+    test_path = ROOT / (args.test_jsonl or cfg["data"]["test_jsonl"])
     if not test_path.exists():
-        raise FileNotFoundError(f"缺少 {test_path}，请先运行 scripts/prepare_instruct_data.py")
+        sys.exit(f"缺少 {test_path}，请先运行 scripts/prepare_instruct_data.py")
 
-    items = []
-    with test_path.open("r", encoding="utf-8") as f:
-        for line in f:
-            if line.strip():
-                items.append(json.loads(line))
-            if args.limit and len(items) >= args.limit:
-                break
+    items = read_jsonl(test_path)
+    if args.limit:
+        items = items[: args.limit]
 
-    asst_cfg = cfg["assistant"]
     assistant = FakeNewsVerificationAssistant(
-        mode=asst_cfg.get("mode", "mock"),
-        model_name_or_path=asst_cfg.get("model_name_or_path", "Qwen/Qwen2.5-VL-7B-Instruct"),
-        lora_path=asst_cfg.get("lora_path"),
-        load_4bit=asst_cfg.get("load_4bit", True),
-        max_new_tokens=asst_cfg.get("max_new_tokens", 512),
+        mode=mode,
+        model_name_or_path=args.model or a.get("model_name_or_path", "Qwen/Qwen2.5-VL-7B-Instruct"),
+        lora_path=args.lora or a.get("lora_path"),
+        load_4bit=a.get("load_4bit", True),
+        max_new_tokens=a.get("max_new_tokens", 512),
+        max_pixels=a.get("max_pixels"),
     )
 
-    y_true, y_pred = [], []
-    judge_scores = []
-    predictions = []
-
-    for item in items:
-        news = ""
-        for m in item["messages"]:
-            if m["role"] == "user":
-                news = m["content"]
-                break
-        # 从 user prompt 中粗提取新闻正文
-        if "【新闻文本】" in news:
-            news_text = news.split("【新闻文本】", 1)[1]
-            news_text = news_text.split("请结合配图", 1)[0].strip()
-        else:
-            news_text = news
-
-        images = item.get("images") or []
-        resolved_images = []
-        for p in images:
-            path = Path(p)
-            if not path.is_file():
-                path = ROOT / p
-            resolved_images.append(path)
-        output = assistant.verify(news_text=news_text, images=resolved_images)
+    y_true, y_pred, judge_scores, predictions = [], [], [], []
+    n_err = 0
+    for i, item in enumerate(items, 1):
+        user = next(m["content"] for m in item["messages"] if m["role"] == "user")
+        news_text = extract_news_text(user)
+        label = int(item["label"])
+        try:
+            output = assistant.verify(news_text=news_text, images=item.get("images") or [])
+        except Exception:  # noqa: BLE001
+            n_err += 1
+            output = ""
+            traceback.print_exc()
         pred = parse_verdict(output)
-        label = int(item.get("label"))
+        y_true.append(label)
+        y_pred.append(pred)
 
-        if pred in (0, 1):
-            y_true.append(label)
-            y_pred.append(pred)
-
-        jcfg = cfg.get("judge", {})
-        score = judge_reasoning(
-            news_text,
-            output,
-            backend=jcfg.get("backend", "rule"),
-            model=jcfg.get("model", "gpt-4o"),
-        )
-        judge_scores.append(score["overall"])
+        score = None
+        if output:
+            try:
+                score = judge_reasoning(
+                    news_text, output, backend=judge_backend, model=judge_model,
+                    images=item.get("images") or [], reference_label=label,
+                )
+                if score.get("overall") is not None:
+                    judge_scores.append(float(score["overall"]))
+            except Exception as e:  # noqa: BLE001
+                print(f"[judge-error] {item.get('id')}: {e}")
         predictions.append(
-            {
-                "id": item.get("id"),
-                "label": label,
-                "pred": pred,
-                "output": output,
-                "judge": score,
-            }
+            {"id": item.get("id"), "label": label, "pred": pred,
+             "confidence": parse_confidence(output), "output": output, "judge": score}
         )
+        print(f"[{i}/{len(items)}] id={item.get('id')} label={label} pred={pred}")
 
     metrics = compute_classification_metrics(y_true, y_pred)
-    metrics["judge_overall_mean"] = (
-        round(sum(judge_scores) / len(judge_scores), 4) if judge_scores else 0.0
+    metrics.update(
+        {
+            "judge_backend": judge_backend,
+            "judge_model": judge_model if judge_backend == "openai" else None,
+            "judge_overall_mean": round(sum(judge_scores) / len(judge_scores), 4) if judge_scores else None,
+            "judge_n": len(judge_scores),
+            "generation_errors": n_err,
+            "mode": mode,
+            "model": assistant.model_name_or_path if mode == "vlm" else None,
+            "lora": assistant.lora_path,
+            "test_jsonl": str(test_path.relative_to(ROOT)) if test_path.is_relative_to(ROOT) else str(test_path),
+        }
     )
-    metrics["num_evaluated"] = len(predictions)
+    if mode == "mock":
+        metrics["WARNING"] = "mock 模式为启发式占位，指标不可用于报告"
+    if judge_backend == "rule":
+        metrics["JUDGE_WARNING"] = "rule judge 只检查格式，不代表推理质量；请用 --judge openai"
 
-    out_pred = Path(cfg["output"]["predictions_path"])
-    out_met = Path(cfg["output"]["metrics_path"])
-    out_pred.parent.mkdir(parents=True, exist_ok=True)
-    out_met.parent.mkdir(parents=True, exist_ok=True)
-
-    with out_pred.open("w", encoding="utf-8") as f:
-        for row in predictions:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    out_met.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_dir = ROOT / "outputs" / "eval" / args.tag
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "predictions.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in predictions), encoding="utf-8"
+    )
+    (out_dir / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
+    print(f"[saved] {out_dir}")
 
 
 if __name__ == "__main__":

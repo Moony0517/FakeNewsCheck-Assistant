@@ -1,7 +1,8 @@
-"""视频帧采样工具，满足课程对视频输入的基本要求。"""
+"""视频帧均匀采样（只解码需要的帧，避免长视频一次性读入内存）。"""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import List
 
@@ -13,34 +14,33 @@ def sample_video_frames(
     num_frames: int = 8,
     max_side: int = 1280,
 ) -> List[Image.Image]:
-    """
-    从视频均匀采样若干帧。
-
-    优先使用 torchvision.io.read_video；若不可用则回退到 imageio。
-    返回 RGB PIL Image 列表。
-    """
+    """从视频均匀采样 num_frames 帧，返回 RGB PIL 列表（按时间顺序）。"""
     video_path = Path(video_path)
     if not video_path.exists():
         raise FileNotFoundError(f"视频不存在: {video_path}")
     if num_frames < 1:
         raise ValueError("num_frames 必须 >= 1")
 
-    frames = _read_frames(video_path)
+    try:
+        import imageio
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError("读取视频需要: pip install imageio imageio-ffmpeg") from exc
+
+    frames = _sample_random_access(imageio, video_path, num_frames)
+    if not frames:
+        frames = _sample_streaming(imageio, video_path, num_frames)
     if not frames:
         raise RuntimeError(f"未能从视频读取到帧: {video_path}")
-
-    indices = _uniform_indices(len(frames), num_frames)
-    sampled = [frames[i] for i in indices]
-    return [_maybe_resize(img, max_side) for img in sampled]
+    return [_maybe_resize(img, max_side) for img in frames]
 
 
-def _uniform_indices(total: int, k: int) -> List[int]:
+def uniform_indices(total: int, k: int) -> List[int]:
+    """在 [0, total) 内取 k 个均匀分布（取区间中点）的下标。"""
+    if total <= 0:
+        return []
     if total <= k:
         return list(range(total))
-    if k == 1:
-        return [total // 2]
-    step = (total - 1) / (k - 1)
-    return [int(round(i * step)) for i in range(k)]
+    return [min(total - 1, int((i + 0.5) * total / k)) for i in range(k)]
 
 
 def _maybe_resize(img: Image.Image, max_side: int) -> Image.Image:
@@ -48,35 +48,53 @@ def _maybe_resize(img: Image.Image, max_side: int) -> Image.Image:
     scale = min(1.0, float(max_side) / max(w, h))
     if scale >= 1.0:
         return img
-    nw, nh = int(w * scale), int(h * scale)
-    return img.resize((nw, nh), Image.Resampling.BICUBIC)
+    return img.resize((int(w * scale), int(h * scale)), Image.Resampling.BICUBIC)
 
 
-def _read_frames(video_path: Path) -> List[Image.Image]:
-    # 尝试 torchvision
+def _sample_random_access(imageio, path: Path, k: int) -> List[Image.Image]:
     try:
-        from torchvision.io import read_video
-
-        video, _, _ = read_video(str(video_path), pts_unit="sec")
-        # video: (T, H, W, C) uint8
-        out = []
-        for i in range(video.shape[0]):
-            arr = video[i].numpy()
-            out.append(Image.fromarray(arr).convert("RGB"))
-        if out:
-            return out
+        reader = imageio.get_reader(str(path), "ffmpeg")
     except Exception:
-        pass
-
-    # 回退 imageio
+        return []
     try:
-        import imageio.v3 as iio
+        total = None
+        try:
+            n = reader.count_frames()
+            if isinstance(n, int) and 0 < n < 10**8:
+                total = n
+        except Exception:
+            pass
+        if total is None:
+            meta = reader.get_meta_data()
+            fps, dur = meta.get("fps"), meta.get("duration")
+            if fps and dur and math.isfinite(fps * dur):
+                total = int(fps * dur)
+        if not total:
+            return []
+        out: List[Image.Image] = []
+        for i in uniform_indices(total, k):
+            try:
+                out.append(Image.fromarray(reader.get_data(i)).convert("RGB"))
+            except Exception:
+                continue
+        return out
+    except Exception:
+        return []
+    finally:
+        reader.close()
 
+
+def _sample_streaming(imageio, path: Path, k: int) -> List[Image.Image]:
+    """两遍流式扫描：第一遍计数，第二遍只保留目标帧。"""
+    import imageio.v3 as iio
+
+    try:
+        total = sum(1 for _ in iio.imiter(path))
+        wanted = set(uniform_indices(total, k))
         out = []
-        for frame in iio.imiter(video_path):
-            out.append(Image.fromarray(frame).convert("RGB"))
+        for i, frame in enumerate(iio.imiter(path)):
+            if i in wanted:
+                out.append(Image.fromarray(frame).convert("RGB"))
         return out
     except Exception as exc:
-        raise RuntimeError(
-            "无法读取视频。请安装 torchvision 或 imageio[ffmpeg]。"
-        ) from exc
+        raise RuntimeError("无法读取视频，请安装 imageio-ffmpeg") from exc

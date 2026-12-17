@@ -46,3 +46,8 @@ sample_image.jpg
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# 可由 scripts/prepare_vldbench.py / prepare_chartqa.py 重新生成
+data/vldbench/
+data/chartqa/
+data/teacher/rejected.jsonl
