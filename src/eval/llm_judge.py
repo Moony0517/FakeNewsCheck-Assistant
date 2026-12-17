@@ -94,7 +94,7 @@ def _judge_openai(
     except ImportError as exc:
         raise ImportError("请先 pip install openai") from exc
 
-    client = OpenAI(base_url=os.getenv("OPENAI_BASE_URL") or None)
+    client = OpenAI(base_url=os.getenv("OPENAI_BASE_URL") or None, timeout=90.0, max_retries=2)
     reference = ""
     if reference_label is not None:
         truth = "真实" if int(reference_label) == 0 else "虚假"

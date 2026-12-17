@@ -30,6 +30,13 @@ from src.train.data import read_jsonl
 from src.utils.prompts import extract_news_text
 
 
+FORMAT_HINT_QUESTION = (
+    "请核查这条新闻图文是否可信，并给出结构化推理过程。"
+    "必须严格按 1~5 点输出：第4点“推理结论：”后面只能写“真实”“虚假”“存疑”三者之一，不要写别的描述；"
+    "第5点“置信度：”后面写一个 0-100 的整数，再加一句依据。"
+)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--config", default=str(ROOT / "configs" / "eval.yaml"))
@@ -42,6 +49,7 @@ def main():
     p.add_argument("--test-jsonl", default=None)
     p.add_argument("--tag", default="default", help="结果输出到 outputs/eval/<tag>/")
     p.add_argument("--limit", type=int, default=0, help="最多评估样本数，0=全部")
+    p.add_argument("--format-hint", action="store_true", help="在问题里强调：第4点只能写 真实/虚假/存疑（公平的零样本提示词基线）")
     args = p.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
@@ -73,7 +81,7 @@ def main():
         news_text = extract_news_text(user)
         label = int(item["label"])
         try:
-            output = assistant.verify(news_text=news_text, images=item.get("images") or [])
+            output = assistant.verify(news_text=news_text, images=item.get("images") or [], question=FORMAT_HINT_QUESTION if args.format_hint else None)
         except Exception:  # noqa: BLE001
             n_err += 1
             output = ""
@@ -98,6 +106,12 @@ def main():
              "confidence": parse_confidence(output), "output": output, "judge": score}
         )
         print(f"[{i}/{len(items)}] id={item.get('id')} label={label} pred={pred}")
+        if i % 5 == 0:  # 增量保存，中途中断也能保留已生成的输出
+            part = ROOT / "outputs" / "eval" / args.tag
+            part.mkdir(parents=True, exist_ok=True)
+            (part / "predictions.partial.jsonl").write_text(
+                "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in predictions), encoding="utf-8"
+            )
 
     metrics = compute_classification_metrics(y_true, y_pred)
     metrics.update(
