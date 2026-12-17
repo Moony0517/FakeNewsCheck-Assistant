@@ -75,6 +75,12 @@ python scripts/eval_chartqa.py --tag r16 --lora outputs/qwen25vl-qlora-r16/lora_
 python scripts/run_ablation.py --dry-run
 ```
 
+### 没有本地 GPU？用 Kaggle 免费 T4 做冒烟
+
+导入 `notebooks/kaggle_smoke.ipynb`（Settings 选 GPU T4、开启 Internet），按 cell 顺序运行即可：
+克隆仓库 → 单测 → dry-run → 3B 的 QLoRA 冒烟训练 → 重载适配器推理 → 打包下载。
+T4 不支持原生 bf16，代码会自动改用 fp16；若出现 OOM 或 loss=nan，调小 `--max-pixels`。
+
 ## 方法设计
 
 | 要求 | 本项目做法 |

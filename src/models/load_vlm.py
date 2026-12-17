@@ -13,6 +13,21 @@ DEFAULT_MIN_PIXELS = 256 * 28 * 28
 DEFAULT_MAX_PIXELS = 768 * 28 * 28  # 约 600K 像素；显存紧张可调小
 
 
+def native_bf16() -> bool:
+    """显卡是否原生支持 bf16（算力>=8.0，如 A100/3090/4090）。T4/V100 只能软件模拟，不算。"""
+    import torch
+
+    return torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8
+
+
+def auto_dtype_name() -> str:
+    import torch
+
+    if not torch.cuda.is_available():
+        return "float32"
+    return "bfloat16" if native_bf16() else "float16"
+
+
 def dtype_kwarg(dtype) -> Dict[str, Any]:
     """transformers>=4.56 将 torch_dtype 改名为 dtype。"""
     import transformers
@@ -68,13 +83,15 @@ def load_qwen_vl_model(
     load_4bit: bool = True,
     device_map: str = "auto",
     lora_path: Optional[str] = None,
-    torch_dtype: str = "bfloat16",
+    torch_dtype: str = "auto",
     min_pixels: int = DEFAULT_MIN_PIXELS,
     max_pixels: int = DEFAULT_MAX_PIXELS,
 ) -> Tuple[Any, Any]:
     """返回 (model, processor)，已 eval()。"""
     import torch
 
+    if torch_dtype == "auto":
+        torch_dtype = auto_dtype_name()
     dtype = {
         "bfloat16": torch.bfloat16,
         "float16": torch.float16,

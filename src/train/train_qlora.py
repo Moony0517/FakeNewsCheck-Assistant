@@ -55,11 +55,13 @@ def llm_only_target_regex(names: List[str]) -> str:
 def resolve_precision(train_cfg: Dict[str, Any]):
     import torch
 
+    from ..models.load_vlm import native_bf16
+
     p = str(train_cfg.get("precision", "auto")).lower()
     if p == "auto":
         if not torch.cuda.is_available():
             p = "fp32"  # 仅用于 CPU 冒烟测试
-        elif torch.cuda.is_bf16_supported():
+        elif native_bf16():
             p = "bf16"
         else:
             p = "fp16"
@@ -80,10 +82,14 @@ def apply_overrides(cfg: Dict[str, Any], args) -> Dict[str, Any]:
         cfg["model"]["train_projector"] = True
     if args.output_dir:
         cfg["train"]["output_dir"] = args.output_dir
+    if args.num_epochs:
+        cfg["train"]["num_epochs"] = args.num_epochs
     if args.model:
         cfg["model"]["name_or_path"] = args.model
     if args.max_samples:
         cfg["data"]["max_samples"] = args.max_samples
+    if args.max_pixels:
+        cfg["model"]["max_pixels"] = args.max_pixels
     return cfg
 
 
@@ -263,6 +269,8 @@ def parse_args():
     p.add_argument("--output-dir", default=None)
     p.add_argument("--model", default=None)
     p.add_argument("--max-samples", type=int, default=None)
+    p.add_argument("--num-epochs", type=float, default=None)
+    p.add_argument("--max-pixels", type=int, default=None, help="单图像素上限，显存紧张时调小")
     return p.parse_args()
 
 
