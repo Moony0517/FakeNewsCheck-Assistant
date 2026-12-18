@@ -46,6 +46,30 @@ def set_seed(seed: int) -> None:
         pass
 
 
+def _silence_incompatible_torchao() -> None:
+    """Kaggle 等环境常预装旧 torchao；新版 peft 会在检查时直接 raise，而不是返回 False。"""
+    try:
+        import peft.import_utils as iu
+
+        if getattr(iu.is_torchao_available, "_fakenews_patched", False):
+            return
+
+        def _safe() -> bool:
+            try:
+                from importlib.metadata import version
+
+                from packaging.version import Version
+
+                return Version(version("torchao")) >= Version("0.16.0")
+            except Exception:
+                return False
+
+        _safe._fakenews_patched = True  # type: ignore[attr-defined]
+        iu.is_torchao_available = _safe
+    except Exception:
+        pass
+
+
 def llm_only_target_regex(names: List[str]) -> str:
     """只给语言模型部分挂 LoRA（Qwen2.5-VL 视觉塔的 MLP 也叫 gate_proj/up_proj/down_proj，需排除）。"""
     alt = "|".join(re.escape(n) for n in names)
@@ -207,6 +231,7 @@ def train(cfg: Dict[str, Any]) -> None:
         # 投影层（Qwen2.5-VL 中名为 merger）整体训练并随适配器一并保存
         modules_to_save=["merger"] if train_projector else None,
     )
+    _silence_incompatible_torchao()
     model = get_peft_model(model, peft_config)
     # fp16 AMP 的 GradScaler 不能 unscale fp16 梯度，可训练参数（LoRA / merger 副本）须为 fp32
     for p_ in model.parameters():
