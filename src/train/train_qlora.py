@@ -161,13 +161,18 @@ def train(cfg: Dict[str, Any]) -> None:
         dtype_kwarg,
         get_model_class,
         load_processor,
-        materialize_merger_float,
     )
 
     set_seed(int(cfg.get("seed", 42)))
     m, l, t = cfg["model"], cfg["lora"], cfg["train"]
     precision, dtype = resolve_precision(t)
     use_4bit = bool(m.get("load_4bit", True))
+    train_projector = bool(m.get("train_projector", False))
+    # 4bit 下 merger 仍常被量化；PEFT modules_to_save 无法对其开梯度。
+    # 3B fp16 在 T4 16GB 可跑，投影层消融改用非量化加载。
+    if train_projector and use_4bit:
+        print("[projector] 训练投影层时禁用 4bit，改用 fp16/bf16 全量加载")
+        use_4bit = False
 
     processor = load_processor(
         m["name_or_path"],
@@ -175,7 +180,7 @@ def train(cfg: Dict[str, Any]) -> None:
         int(m.get("max_pixels", 768 * 28 * 28)),
     )
     train_ds, val_ds = build_datasets(cfg, processor)
-    print(f"[data] train={len(train_ds)} val={len(val_ds) if val_ds else 0} precision={precision}")
+    print(f"[data] train={len(train_ds)} val={len(val_ds) if val_ds else 0} precision={precision} 4bit={use_4bit}")
 
     kwargs: Dict[str, Any] = {"device_map": m.get("device_map", "auto"), **dtype_kwarg(dtype)}
     if use_4bit:
@@ -192,11 +197,6 @@ def train(cfg: Dict[str, Any]) -> None:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs=gc_kwargs)
         model.enable_input_require_grads()
 
-    train_projector = bool(m.get("train_projector", False))
-    if train_projector:
-        n_fix = materialize_merger_float(model)
-        if n_fix:
-            print(f"[projector] dequantized {n_fix} Linear4bit layers under merger -> fp32")
     peft_config = LoraConfig(
         r=int(l.get("r", 16)),
         lora_alpha=int(l.get("alpha", 32)),

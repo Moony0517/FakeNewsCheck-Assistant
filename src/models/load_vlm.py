@@ -61,45 +61,6 @@ def build_bnb_config(compute_dtype):
     )
 
 
-def materialize_merger_float(model) -> int:
-    """把仍被 4bit 量化的 merger 线性层还原为 fp32 nn.Linear，供 modules_to_save 使用。
-
-    返回被替换的 Linear4bit 数量。若 skip_modules 生效则为 0。
-    """
-    import torch
-    import torch.nn as nn
-
-    try:
-        from bitsandbytes.nn import Linear4bit
-    except ImportError:
-        return 0
-
-    replaced = 0
-
-    def _walk(module: nn.Module) -> None:
-        nonlocal replaced
-        for child_name, child in list(module.named_children()):
-            if isinstance(child, Linear4bit):
-                # Params4bit -> 稠密浮点权重
-                w = child.weight.dequantize() if hasattr(child.weight, "dequantize") else child.weight
-                weight = w.detach().float().cpu()
-                bias = child.bias.detach().float().cpu() if child.bias is not None else None
-                new = nn.Linear(child.in_features, child.out_features, bias=bias is not None)
-                new.weight.data.copy_(weight)
-                if bias is not None:
-                    new.bias.data.copy_(bias)
-                device = child.weight.device if hasattr(child.weight, "device") else next(module.parameters()).device
-                setattr(module, child_name, new.to(device=device, dtype=torch.float32))
-                replaced += 1
-            else:
-                _walk(child)
-
-    for name, mod in model.named_modules():
-        if name.split(".")[-1] == "merger":
-            _walk(mod)
-    return replaced
-
-
 def load_processor(
     model_name_or_path: str,
     min_pixels: int = DEFAULT_MIN_PIXELS,
