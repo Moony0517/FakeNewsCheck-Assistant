@@ -48,11 +48,22 @@ def main():
     p.add_argument("--ranks", type=int, nargs="+", default=[8, 16, 32])
     p.add_argument("--projector", choices=["off", "on", "both"], default="both")
     p.add_argument("--judge", default="openai", choices=["rule", "openai"])
+    p.add_argument("--judge-model", default=None)
+    p.add_argument("--model", default=None, help="训练与评测共用，如 Qwen/Qwen2.5-VL-3B-Instruct")
+    p.add_argument("--max-pixels", type=int, default=None, help="训练与评测共用")
+    p.add_argument("--num-epochs", type=int, default=None)
     p.add_argument("--config", default="configs/train_qlora.yaml")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--summarize-only", action="store_true")
     p.add_argument("--skip-train", action="store_true")
+    p.add_argument("--rerun", action="store_true", help="默认跳过已有 metrics.json / lora_adapter 的实验")
     args = p.parse_args()
+
+    shared = []
+    if args.model:
+        shared += ["--model", args.model]
+    if args.max_pixels:
+        shared += ["--max-pixels", str(args.max_pixels)]
 
     if not args.summarize_only:
         py = sys.executable
@@ -61,14 +72,24 @@ def main():
             for proj in variants:
                 tag = f"r{r}" + ("_proj" if proj else "")
                 out = f"outputs/ablation/{tag}"
-                if not args.skip_train:
+                adapter_done = (ROOT / out / "lora_adapter").exists()
+                eval_done = (ROOT / "outputs" / "eval" / tag / "metrics.json").exists()
+                if eval_done and not args.rerun:
+                    print(f"[skip] {tag} 已有评测结果")
+                    continue
+                if not args.skip_train and (args.rerun or not adapter_done):
                     cmd = [py, "-m", "src.train.train_qlora", "--config", args.config,
-                           "--lora-r", str(r), "--output-dir", out]
+                           "--lora-r", str(r), "--output-dir", out, *shared]
+                    if args.num_epochs:
+                        cmd += ["--num-epochs", str(args.num_epochs)]
                     if proj:
                         cmd.append("--train-projector")
                     run(cmd, args.dry_run)
-                run([py, "scripts/run_eval.py", "--mode", "vlm", "--lora", f"{out}/lora_adapter",
-                     "--tag", tag, "--judge", args.judge], args.dry_run)
+                cmd = [py, "scripts/run_eval.py", "--mode", "vlm", "--lora", f"{out}/lora_adapter",
+                       "--tag", tag, "--judge", args.judge, *shared]
+                if args.judge_model:
+                    cmd += ["--judge-model", args.judge_model]
+                run(cmd, args.dry_run)
     if not args.dry_run:
         print(summarize())
 

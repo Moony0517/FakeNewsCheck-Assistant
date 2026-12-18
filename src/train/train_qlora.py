@@ -203,6 +203,10 @@ def train(cfg: Dict[str, Any]) -> None:
         modules_to_save=["merger"] if train_projector else None,
     )
     model = get_peft_model(model, peft_config)
+    # fp16 AMP 的 GradScaler 不能 unscale fp16 梯度，可训练参数（LoRA / merger 副本）须为 fp32
+    for p_ in model.parameters():
+        if p_.requires_grad and p_.dtype in (torch.float16, torch.bfloat16):
+            p_.data = p_.data.float()
     model.print_trainable_parameters()
 
     out_dir = Path(t.get("output_dir", "outputs/qwen25vl-qlora"))
