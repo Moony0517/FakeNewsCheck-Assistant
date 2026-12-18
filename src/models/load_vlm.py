@@ -79,6 +79,21 @@ def load_processor(
     return processor
 
 
+def adapter_saves_merger(lora_path: Optional[str]) -> bool:
+    """适配器是否用 modules_to_save 保存了投影层（这类权重必须在非 4bit 基座上加载）。"""
+    if not lora_path:
+        return False
+    from pathlib import Path
+    import json
+
+    cfg = Path(lora_path) / "adapter_config.json"
+    if not cfg.exists():
+        return False
+    data = json.loads(cfg.read_text(encoding="utf-8"))
+    saved = data.get("modules_to_save") or []
+    return any(str(x).endswith("merger") or str(x) == "merger" for x in saved)
+
+
 def load_qwen_vl_model(
     model_name_or_path: str = "Qwen/Qwen2.5-VL-7B-Instruct",
     *,
@@ -99,6 +114,11 @@ def load_qwen_vl_model(
         "float16": torch.float16,
         "float32": torch.float32,
     }.get(torch_dtype, torch.bfloat16)
+
+    # 投影层消融的适配器在 fp16 下保存；挂到 4bit 基座会找 absmax 等量化键而失败
+    if load_4bit and adapter_saves_merger(lora_path):
+        print("[load] adapter 含 merger，自动禁用 4bit 以匹配训练时的权重格式")
+        load_4bit = False
 
     processor = load_processor(model_name_or_path, min_pixels, max_pixels)
 
