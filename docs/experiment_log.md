@@ -18,7 +18,7 @@
 | 设置 | coverage | accuracy | precision | recall | F1 | macro-F1 | Judge 均分 |
 |---|---|---|---|---|---|---|---|
 | 基座零样本（原始提示词） | 1.75% | 0.0% | 0 | 0 | 0 | 0 | 3.625 (n=56) |
-| 基座 + 格式提示（`--format-hint`） | 待跑 | | | | | | |
+| 基座 + 格式提示（`--format-hint`） | 50.9% | 33.3% | 34.6% | 30.0% | 32.1% | 33.3% | 3.469 (n=56) |
 | 微调 QLoRA r=16 | 98.2% | 84.2% | 86.2% | 83.3% | 84.7% | 84.2% | 3.808 (n=56) |
 
 说明：
@@ -29,7 +29,7 @@
 
 ## 待办
 1. Kaggle 跑 `zeroshot_hint`（命令见 README / 聊天记录），补全上表。
-2. 消融：LoRA rank 8/16/32 × 是否训练 projector（`scripts/run_ablation.py` 已支持 `--model/--max-pixels/--num-epochs/--judge-model` 透传与断点续跑）。r16 无 projector 复用 `ft_r16`。
+2. 消融：LoRA rank 8/16/32 × 是否训练 projector（`scripts/run_ablation.py` 已支持透传与断点续跑）。r16 无 projector 复用 `ft_r16`。projector 需先跳过/反量化 merger（已修 `materialize_merger_float`）。
 3. ChartQA 保留性评测（`scripts/prepare_chartqa.py` + `scripts/eval_chartqa.py`）。
 4. 换独立 Judge 或做 Judge-人工一致性抽样。
 5. 扩充数据（当前仅 97 条教师样本）。

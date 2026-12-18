@@ -161,6 +161,7 @@ def train(cfg: Dict[str, Any]) -> None:
         dtype_kwarg,
         get_model_class,
         load_processor,
+        materialize_merger_float,
     )
 
     set_seed(int(cfg.get("seed", 42)))
@@ -192,6 +193,10 @@ def train(cfg: Dict[str, Any]) -> None:
         model.enable_input_require_grads()
 
     train_projector = bool(m.get("train_projector", False))
+    if train_projector:
+        n_fix = materialize_merger_float(model)
+        if n_fix:
+            print(f"[projector] dequantized {n_fix} Linear4bit layers under merger -> fp32")
     peft_config = LoraConfig(
         r=int(l.get("r", 16)),
         lora_alpha=int(l.get("alpha", 32)),
