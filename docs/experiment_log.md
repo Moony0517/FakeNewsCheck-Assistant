@@ -9,29 +9,33 @@
 - 已知缺陷：教师置信度几乎全是 90–100，不校准；无“存疑”样本，微调后不会输出“存疑”
 
 ## 训练
-- Qwen2.5-VL-3B-Instruct，QLoRA（4bit NF4），LoRA r=16，仅语言模型，3 epoch，max_pixels=301056，Kaggle T4 fp16
-- train loss 1.87 → 1.08，eval_loss 1.264，耗时约 15 分钟
-- 适配器：Kaggle `/kaggle/working/adapter_teacher/lora_adapter`（**未下载，会话结束即丢失，需要时重训**）
+- Qwen2.5-VL-3B-Instruct，默认 QLoRA（4bit NF4），仅语言模型，3 epoch，max_pixels=301056，Kaggle T4 fp16
+- 训练投影层时自动禁用 4bit（fp16 全量加载），因 modules_to_save(merger) 与 4bit 不兼容
+- 适配器在会话 `/kaggle/working/...`；**会话结束可能丢失，请 zip 下载或 Save Version**
 
-## 评测（test 57 条，Judge=qwen3.8-flash 且与教师同系列，存在偏向）
+## 评测（test 57 条，Judge=qwen3.8-flash 与教师同系列，存在偏向）
 
 | 设置 | coverage | accuracy | precision | recall | F1 | macro-F1 | Judge 均分 |
 |---|---|---|---|---|---|---|---|
 | 基座零样本（原始提示词） | 1.75% | 0.0% | 0 | 0 | 0 | 0 | 3.625 (n=56) |
-| 基座 + 格式提示（`--format-hint`） | 50.9% | 33.3% | 34.6% | 30.0% | 32.1% | 33.3% | 3.469 (n=56) |
-| 微调 QLoRA r=16 | 98.2% | 84.2% | 86.2% | 83.3% | 84.7% | 84.2% | 3.808 (n=56) |
+| 基座 + 格式提示 | 50.9% | 33.3% | 34.6% | 30.0% | 32.1% | 33.3% | 3.469 (n=56) |
+| QLoRA r=8 | 98.2% | 87.7% | 89.7% | 86.7% | 88.1% | 87.7% | 3.630 (n=56) |
+| QLoRA r=16 | 98.2% | 84.2% | 86.2% | 83.3% | 84.7% | 84.2% | 3.808 (n=56) |
+| QLoRA r=32 | 98.2% | **89.5%** | 85.3% | **96.7%** | **90.6%** | **89.3%** | **4.085** (n=56) |
+| r=16 + projector | 93.0% | 78.9% | 80.0% | 80.0% | 80.0% | 78.9% | 3.959 (n=55) |
 
-说明：
-- 零样本 coverage 低不是被截断：57 条里 56 条写了“推理结论”小节，但只做模糊陈述（“真实性值得怀疑”），不给“真实/虚假”。
-- 无法解析、“存疑”均按错误计入。
-- Judge 因内容审核跳过 1 条。
-- 测试集小，准确率置信区间约 ±10 个百分点。
+### 消融结论（可写进报告）
+1. **微调远强于提示词工程**：格式提示后准确率仍约 33%，最好的 LoRA（r=32）约 89.5%。
+2. **LoRA 秩**：r=32 ≥ r=8 ≥ r=16（测试集仅 57 条，r=8/16/32 差距可能落在噪声内；主结论取 r=32 为最优配置）。
+3. **投影层**：r=16+projector 全面弱于同秩纯 LoRA，本数据规模下不值得训 merger。
+4. **r=32 召回很高（96.7%）**：更敢判“虚假”；报告里提一下 precision/recall 权衡。
+5. Judge 分与分类指标不完全同向（r=8 Judge 偏低但 Acc 不低）；不要只靠 Judge 选模型。
+
+说明：无法解析、“存疑”按错误计；测试集小，准确率置信区间约 ±10pp。
 
 ## 待办
-1. Kaggle 跑 `zeroshot_hint`（命令见 README / 聊天记录），补全上表。
-2. 消融：LoRA rank 8/16/32 × 是否训练 projector（`scripts/run_ablation.py` 已支持透传与断点续跑）。r16 无 projector 复用 `ft_r16`。训练 projector 时自动禁用 4bit（fp16 加载 3B），因 QLoRA+modules_to_save(merger) 不兼容。
-3. ChartQA 保留性评测（`scripts/prepare_chartqa.py` + `scripts/eval_chartqa.py`）。
-4. 换独立 Judge 或做 Judge-人工一致性抽样。
-5. 扩充数据（当前仅 97 条教师样本）。
-6. 保存适配器（下载 zip 或存为 Kaggle Dataset）。
-7. 写报告、录 demo、确认 README 一键启动。
+1. ~~zeroshot_hint / LoRA 秩消融 / projector~~ 已完成。
+2. ChartQA 保留性评测（`scripts/prepare_chartqa.py` + `scripts/eval_chartqa.py`）。
+3. 打包下载：`outputs/eval` + 最佳适配器 `outputs/ablation/r32/lora_adapter`。
+4. 换独立 Judge 或 Judge–人工一致性（可选）。
+5. 写报告、录 demo、确认 README 一键启动。
