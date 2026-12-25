@@ -4,8 +4,8 @@
 把传统“图文二分类器”改造成能**对话、解释、推理**的核查助手：输入新闻文本 + 图片（多图 / 视频抽帧），
 输出结构化推理链（图像观察 → 图文一致性 → 可疑信号 → 结论 → 置信度），并支持追问、多图对比与通用图表问答。
 
-> ⚠️ **当前是初始版本**。管线已在 CPU 上用“微型随机初始化的 Qwen2.5-VL”端到端验证通过，
-> 但**尚未在真实 7B 权重上完成训练，也没有任何可引用的实验指标**。详见下方 [项目状态](#项目状态)。
+> 学生模型为 **Qwen2.5-VL-3B-Instruct**（Kaggle T4 QLoRA）；教师蒸馏与 LLM-as-Judge 使用百炼 `qwen3.8-flash`。
+> 测试集 57 条上，最优配置 **LoRA r=32、不训投影层**：准确率约 **89.5%**，F1 约 **90.6%**。详见 [项目状态](#项目状态) 与 `docs/experiment_log.md`。
 
 ## 一键启动 Demo
 
@@ -36,9 +36,9 @@ Demo 三个标签页：
 ```bash
 pip install -r requirements-vlm.txt          # Windows 请先按 pytorch.org 安装 CUDA 版 torch
 # 国内网络：set HF_ENDPOINT=https://hf-mirror.com
-python app/gradio_demo.py --mode vlm                                   # 基座模型
-python app/gradio_demo.py --mode vlm --lora outputs/qwen25vl-qlora-r16/lora_adapter   # 微调后
-# 显存不足可换小模型：--model Qwen/Qwen2.5-VL-3B-Instruct ； 高清图占显存可调 --max-pixels
+python app/gradio_demo.py --mode vlm --model Qwen/Qwen2.5-VL-3B-Instruct --max-pixels 301056
+python app/gradio_demo.py --mode vlm --model Qwen/Qwen2.5-VL-3B-Instruct --lora artifacts/r32/lora_adapter --max-pixels 301056
+# 高清图占显存可再调小 --max-pixels
 ```
 
 ## 完整实验流程
@@ -53,23 +53,24 @@ python scripts/smoke_tiny_vlm.py [--projector] # 端到端 CPU 冒烟：微型 Q
 python scripts/prepare_instruct_data.py
 
 # 2) 用强 VLM 蒸馏“真正看过图”的推理链（替换模板答案；见下文“数据”）
-export OPENAI_API_KEY=sk-...                   # PowerShell: $env:OPENAI_API_KEY="sk-..."
-# 可选: export OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1  (用 qwen2.5-vl-72b-instruct)
-python scripts/generate_reasoning.py --model gpt-4o
+# PowerShell:
+#   $env:OPENAI_API_KEY="你的key"
+#   $env:OPENAI_BASE_URL="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+python scripts/generate_reasoning.py --model qwen3.8-flash --no-thinking --max-tokens 1000
 python scripts/prepare_instruct_data.py --answers data/teacher/answers.jsonl --teacher-only
 
 # 3) (可选) 混入 ChartQA 通用数据，缓解遗忘；再在 configs/train_qlora.yaml 里把 train_jsonl 改成列表
 python scripts/prepare_chartqa.py --num-samples 300
 
-# 4) QLoRA 微调（--dry-run 可在无 GPU 时检查数据与编码）
+# 4) QLoRA 微调（--dry-run 可在无 GPU 时检查数据与编码）；Kaggle T4 请加 --model 与 --max-pixels
 python -m src.train.train_qlora --config configs/train_qlora.yaml --dry-run
-python -m src.train.train_qlora --config configs/train_qlora.yaml
+python -m src.train.train_qlora --config configs/train_qlora.yaml --model Qwen/Qwen2.5-VL-3B-Instruct --lora-r 32 --max-pixels 301056 --num-epochs 3
 
 # 5) 评估：零样本基座 vs 微调；Judge 看得到图片
-python scripts/run_eval.py --mode vlm --tag zeroshot --judge openai
-python scripts/run_eval.py --mode vlm --lora outputs/qwen25vl-qlora-r16/lora_adapter --tag r16 --judge openai
-python scripts/eval_chartqa.py --tag base --num-samples 200
-python scripts/eval_chartqa.py --tag r16 --lora outputs/qwen25vl-qlora-r16/lora_adapter --num-samples 200
+python scripts/run_eval.py --mode vlm --model Qwen/Qwen2.5-VL-3B-Instruct --format-hint --tag zeroshot_hint --judge openai --judge-model qwen3.8-flash --max-pixels 301056
+python scripts/run_eval.py --mode vlm --model Qwen/Qwen2.5-VL-3B-Instruct --lora outputs/ablation/r32/lora_adapter --tag r32 --judge openai --judge-model qwen3.8-flash --max-pixels 301056
+python scripts/eval_chartqa.py --tag base3b --num-samples 100
+python scripts/eval_chartqa.py --tag r32 --lora outputs/ablation/r32/lora_adapter --num-samples 100
 
 # 6) 消融：LoRA 秩 {8,16,32} × 是否更新投影层，自动训练+评估+汇总到 outputs/eval/summary.md
 python scripts/run_ablation.py --dry-run
@@ -86,7 +87,7 @@ T4 不支持原生 bf16，代码会自动改用 fp16；若出现 OOM 或 loss=na
 | 要求 | 本项目做法 |
 |---|---|
 | 数据准备 | 原始图文二分类样本 → `(system, user, assistant)` 指令格式；清洗（空文本/坏图/AVIF 解码）、重复检测、**跨划分泄漏检测**；assistant 答案可由教师 VLM 蒸馏，`meta.answer_source` 记录来源 |
-| 模型与微调 | Qwen2.5-VL-7B-Instruct + QLoRA(4bit NF4)。LoRA 只挂**语言模型**线性层（正则排除视觉塔，避免误伤同名的视觉 MLP）；视觉塔 4bit 时保持 bf16 |
+| 模型与微调 | Qwen2.5-VL-3B-Instruct + QLoRA(4bit NF4)。LoRA 只挂**语言模型**线性层（正则排除视觉塔，避免误伤同名的视觉 MLP）；训练投影层时改用 fp16 全量加载 |
 | 核心功能 | 高清图（`max_pixels` 控制动态分辨率）、多图、视频均匀抽帧、结构化推理、多轮追问、多图对比 |
 | 迭代优化 | `--lora-r` / `--train-projector`（投影层 `merger` 通过 `modules_to_save` 训练并随适配器保存）/ 训练数据混合（`train_jsonl` 可为列表） |
 | 部署 | Gradio Blocks：流式输出（`TextIteratorStreamer`）、追问、一键启动脚本 |
@@ -106,10 +107,9 @@ T4 不支持原生 bf16，代码会自动改用 fp16；若出现 OOM 或 loss=na
 - `sample_data/`：原始中文图文样本（0=真实，1=虚假），train 100 / val 31 / test 60。
 - **发现的问题**：原 val 集 31 条中有 30 条与 test 文本完全重复（标签一致），即旧的 val 指标本质上是在 test 上算的；
   另有 3 条 test 文本为空、17 张 `.avif` 图片默认无法解码。清洗脚本已处理：丢弃泄漏/空文本，装 `pillow-avif-plugin` 解码 AVIF，
-  并从 train 按标签分层抽 15% 作为新 val。当前结果：**train 84 / val 17 / test 57**（见 `data/instruct/stats.json`）。
-- **答案来源**：仓库内置的 `data/instruct/*.jsonl` 使用 `bootstrap_template` 模板答案，**只是为了让流程能跑通**——
-  模板没有看图，只会让模型学到格式与标签先验，不应用于正式训练。正式训练请先执行蒸馏步骤。
-- 数据规模很小（几十条）。正式实验建议扩充到数千条（CHEF / 中文辟谣数据 / NewsCLIPpings 子集），见路线图。
+  并从 train 按标签分层抽 15% 作为新 val。教师蒸馏并丢弃无答案样本后：**train 81 / val 16 / test 57**（见 `data/instruct/stats.json`）。
+- **答案来源**：`train` / `val` 已替换为教师蒸馏答案（`teacher:qwen3.8-flash`，train 81 / val 16）；`test` 57 条保留模板答案，仅用于标签评测。
+- 数据规模很小（约 100 条）。报告须写明样本量与置信区间；扩充方向见路线图（CHEF / 中文辟谣数据 / NewsCLIPpings 子集）。
 
 ## 目录结构
 
@@ -132,21 +132,30 @@ assets/figures/architecture.md
 
 | 模块 | 状态 |
 |---|---|
-| Gradio Demo（mock） | ✅ 已验证（含流式、多图、对比） |
+| Gradio Demo（mock） | ✅ 已验证（含流式、多图、对比）；一键启动 `scripts/start_demo.bat` |
 | 数据清洗 / 指令格式 / 防泄漏 | ✅ |
-| 多模态 SFT 管线（图像注入、loss 掩码、LoRA、投影层） | ✅ 微型模型端到端验证（transformers 5.27 + peft 0.22） |
-| vlm 推理 / 流式 / 多轮 / LoRA 重载 | ✅ 微型模型验证 |
-| 真实 7B 权重上的 4bit QLoRA 训练 | ⏳ **未验证**（本机无 GPU；`bitsandbytes` 路径需在 GPU 机器上首跑） |
-| 教师蒸馏推理链 | ⏳ 脚本与校验已就绪，**尚未生成数据** |
-| 基线 / 微调 / 消融 / ChartQA 指标 | ⏳ 脚本就绪，**无结果** |
-| LLM-as-Judge 与人工一致性 | ⏳ 待做 |
+| 教师蒸馏推理链 | ✅ `qwen3.8-flash`，train 81 / val 16；抽检 24 条未发现幻觉 |
+| 3B 上的 4bit QLoRA 训练与重载 | ✅ Kaggle T4 已跑通（r=8/16/32；投影层需 fp16 加载） |
+| 基线 / 微调 / 消融 | ✅ 见下表与 `docs/experiment_log.md` |
+| ChartQA 保留性评测 | ⏳ 第十八周进行中 |
+| LLM-as-Judge 与人工一致性 | ⏳ 可选加分项 |
+
+### 主结果（test 57，正类=虚假）
+
+| 设置 | coverage | accuracy | F1 | Judge |
+|---|---|---|---|---|
+| 基座 + 格式提示 | 50.9% | 33.3% | 32.1% | 3.47 |
+| QLoRA r=16 | 98.2% | 84.2% | 84.7% | 3.81 |
+| **QLoRA r=32** | **98.2%** | **89.5%** | **90.6%** | **4.09** |
+| r=16 + 投影层 | 93.0% | 78.9% | 80.0% | 3.96 |
+
+基座零样本（原始提示词）几乎不输出「真实/虚假」，严格准确率接近 0，不能单独当作能力指标。测试集很小，准确率波动约 ±10 个百分点。Judge 与教师同系列，存在偏向。
 
 ### 路线图
 
-1. 在 GPU 机器（≥16GB 显存，7B；10GB 级可用 3B）上冒烟训练 `--max-samples 8`，确认 4bit 路径。
-2. 扩充数据并蒸馏推理链，人工抽检教师通过率与幻觉率。
-3. 零样本 vs 微调、LoRA 秩 / 投影层消融、ChartQA 遗忘检查，填入报告。
-4. 可选：NewsCLIPpings 英文子集作为公开基准；粘贴新闻链接自动抓取；Question-aware 视觉特征（TRUST-VL 思路的简化版）。
+1. ChartQA 子集：对比基座 3B 与 QLoRA r=32 的 relaxed accuracy。
+2. 持久化 r=32 适配器，用真实 VLM 录 Demo。
+3. 可选：独立 Judge / 人工一致性；扩充数据；NewsCLIPpings 英文子集。
 
 ## 参考
 

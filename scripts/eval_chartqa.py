@@ -3,8 +3,8 @@ ChartQA 子集评测（relaxed accuracy），用于：
   1) 报告标准基准分数；
   2) 检查核查微调是否造成通用图表理解能力遗忘（对比基座与微调模型）。
 
-  python scripts/eval_chartqa.py --mode vlm --tag base        --num-samples 200
-  python scripts/eval_chartqa.py --mode vlm --tag r16 --lora outputs/qwen25vl-qlora-r16/lora_adapter --num-samples 200
+  python scripts/eval_chartqa.py --mode vlm --tag base3b --num-samples 100
+  python scripts/eval_chartqa.py --mode vlm --tag r32 --lora outputs/ablation/r32/lora_adapter --num-samples 100
 
 国内网络可先: set HF_ENDPOINT=https://hf-mirror.com
 """
@@ -27,11 +27,11 @@ from src.utils.prompts import CHARTQA_SUFFIX
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--mode", choices=["mock", "vlm"], default="vlm")
-    p.add_argument("--model", default="Qwen/Qwen2.5-VL-7B-Instruct")
+    p.add_argument("--model", default="Qwen/Qwen2.5-VL-3B-Instruct")
     p.add_argument("--lora", default=None)
     p.add_argument("--no-4bit", action="store_true")
-    p.add_argument("--max-pixels", type=int, default=None, help="需与训练时一致")
-    p.add_argument("--num-samples", type=int, default=200)
+    p.add_argument("--max-pixels", type=int, default=301056, help="需与训练时一致")
+    p.add_argument("--num-samples", type=int, default=100, help="子集大小；报告可用 100~200")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--tag", default="base")
     args = p.parse_args()

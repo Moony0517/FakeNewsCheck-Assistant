@@ -11,25 +11,25 @@ data:
   max_text_chars: 1500    # 新闻正文最多保留字符数（超长时优先截断正文）
 
 model:
-  # 显存不足（<16GB）可换成 Qwen/Qwen2.5-VL-3B-Instruct
-  name_or_path: "Qwen/Qwen2.5-VL-7B-Instruct"
+  # 本项目 Kaggle T4 实验默认 3B；显存充足可改 7B
+  name_or_path: "Qwen/Qwen2.5-VL-3B-Instruct"
   load_4bit: true
   device_map: "auto"
   min_pixels: 200704      # 256*28*28
-  max_pixels: 602112      # 768*28*28；越大越清晰、越吃显存
+  max_pixels: 301056      # T4 实验预算；越大越清晰、越吃显存
   # 课程消融点：是否同时更新视觉-语言投影层（merger）
   train_projector: false
 
 lora:
-  # 课程消融点：对比 r=8 / 16 / 32（命令行 --lora-r 可覆盖，alpha 默认 2r）
-  r: 16
-  alpha: 32
+  # 课程消融点：对比 r=8 / 16 / 32（命令行 --lora-r 可覆盖，alpha 默认 2r）；消融最优 r=32
+  r: 32
+  alpha: 64
   dropout: 0.05
   # 仅作用于语言模型部分（自动排除视觉塔）
   target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
 
 train:
-  output_dir: "outputs/qwen25vl-qlora-r16"
+  output_dir: "outputs/qwen25vl-qlora-r32"
   num_epochs: 3
   batch_size: 1
   grad_accum: 8

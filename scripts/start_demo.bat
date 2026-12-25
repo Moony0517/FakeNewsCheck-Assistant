@@ -1,6 +1,6 @@
 @echo off
 REM 一键启动 Demo（默认 mock）。额外参数会透传，例如：
-REM   scripts\start_demo.bat --mode vlm --lora outputs\qwen25vl-qlora-r16\lora_adapter
+REM   scripts\start_demo.bat --mode vlm --lora artifacts\r32\lora_adapter
 setlocal
 cd /d %~dp0\..
 

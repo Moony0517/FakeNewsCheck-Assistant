@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 一键启动 Demo（默认 mock）。额外参数会透传，例如：
-#   bash scripts/start_demo.sh --mode vlm --lora outputs/qwen25vl-qlora-r16/lora_adapter
+#   bash scripts/start_demo.sh --mode vlm --lora artifacts/r32/lora_adapter
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

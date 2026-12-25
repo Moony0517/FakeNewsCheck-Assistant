@@ -26,6 +26,8 @@ Multimodal-FakeNews-Assistant/
 bert-base-chinese/
 checkpoints/
 outputs/
+artifacts/
+*.zip
 runs/
 wandb/
 *.pth

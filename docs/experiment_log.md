@@ -1,5 +1,28 @@
 # 实验记录（持续更新）
 
+## 进度时间线
+
+### 第十七周节点（截至 2026-12-18）— 本周收口
+
+**本周完成**
+1. 教师蒸馏（百炼国际站 `qwen3.8-flash`）→ instruct：train 81 / val 16 / test 57；抽检 24 条未发现幻觉。
+2. Qwen2.5-VL-**3B**-Instruct + QLoRA 在 Kaggle T4 训练与评测跑通。
+3. 基线对比：零样本 / 格式提示 vs 微调。
+4. 消融：LoRA r∈{8,16,32}；r=16±投影层。最优 **r=32、不训投影层**（Acc≈89.5%，F1≈90.6%）。
+5. 工程修复：Markdown 解析、Judge 超时、`--format-hint`、消融参数透传、投影层 fp16 加载、torchao 冲突、投影层适配器非 4bit 加载。
+
+**角色分工（写报告勿混淆）**
+- 学生模型（本地微调）：`Qwen/Qwen2.5-VL-3B-Instruct`
+- 教师 + Judge（API）：`qwen3.8-flash`（DashScope 国际站）
+
+**第十七周尚未完成（转入第十八周）**
+- ChartQA 保留性评测
+- 适配器 / 评测结果持久化下载
+- Demo 录屏与报告正文
+- （可选）独立 Judge / 人工一致性
+
+---
+
 ## 数据
 - 来源：`sample_data/`（图文新闻，label 0=真实，1=虚假）
 - 教师蒸馏：`qwen3.8-flash`（百炼国际站 OpenAI 兼容接口），标签条件式生成，五段结构
@@ -33,9 +56,8 @@
 
 说明：无法解析、“存疑”按错误计；测试集小，准确率置信区间约 ±10pp。
 
-## 待办
-1. ~~zeroshot_hint / LoRA 秩消融 / projector~~ 已完成。
-2. ChartQA 保留性评测（`scripts/prepare_chartqa.py` + `scripts/eval_chartqa.py`）。
-3. 打包下载：`outputs/eval` + 最佳适配器 `outputs/ablation/r32/lora_adapter`。
-4. 换独立 Judge 或 Judge–人工一致性（可选）。
-5. 写报告、录 demo、确认 README 一键启动。
+## 第十八周（2026-12-25 起）
+- 第十七周 Kaggle 会话已清空：r=32 适配器与当时 `outputs/eval` 未成功下载；指标以本文件表格为准。
+- 本地保留 `artifacts/adapter_teacher.zip`（r=16 首次教师数据训练，**不是**消融最优 r=32）。
+- 本周任务：重训 r=32 → 立刻 zip → ChartQA（基座 vs r=32）→ Demo/报告。
+- ChartQA 结果：待填。
