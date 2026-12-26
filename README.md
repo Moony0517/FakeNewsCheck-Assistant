@@ -9,7 +9,7 @@
 
 ## 一键启动 Demo
 
-默认 **mock 模式**：不需要 GPU、不下载权重，几十秒内可看到完整交互流程。
+本机默认 **mock 模式**：只演示界面，不加载真实模型。给老师看时请用下面的 Kaggle 真实 VLM Demo。
 
 ```bash
 # Windows
@@ -31,7 +31,18 @@ Demo 三个标签页：
 > mock 模式只是占位：核查走关键词启发式，多图对比走感知哈希（dHash/aHash），**不是模型推理**，
 > 界面和输出里都会明确标注。其结果**不得**用于报告指标。
 
-### 切换真实 VLM（需要 NVIDIA GPU）
+### 给老师看的真实 VLM Demo（Kaggle T4）
+
+本机没有 NVIDIA 显卡，真实推理放到 Kaggle：
+
+1. 导入 `notebooks/kaggle_demo.ipynb`
+2. Settings 选 GPU T4，打开 Internet
+3. Add Input：原来的 `r32_adapter.zip`
+4. 全部运行，打开最后一格给出的 `gradio.live` 链接
+
+页面顶部应显示 **VLM 模式** 和 LoRA 路径。课堂展示前建议先录一段操作视频，防止现场 GPU 会话中断。
+
+### 本机真实 VLM（需要 NVIDIA GPU）
 
 ```bash
 pip install -r requirements-vlm.txt          # Windows 请先按 pytorch.org 安装 CUDA 版 torch
@@ -153,7 +164,7 @@ assets/figures/architecture.md
 
 ### 路线图
 
-1. 用 `artifacts/r32/lora_adapter` 跑真实 VLM Demo 并录屏。
+1. 用 Kaggle 跑真实 VLM Demo（`notebooks/kaggle_demo.ipynb`）并录屏。
 2. 撰写课程报告（方法、实验表、ChartQA、局限）。
 3. 可选：独立 Judge / 人工一致性；扩充数据；NewsCLIPpings 英文子集。
 

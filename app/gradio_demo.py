@@ -120,8 +120,8 @@ def make_handlers(assistant: FakeNewsVerificationAssistant):
             raise gr.Error(f"推理失败：{e}") from e
         yield hist + [{"role": "assistant", "content": final}], conv2.add_assistant(final), ""
 
-    def compare(gallery, claim):
-        imgs = normalize_gallery(gallery)
+    def compare(img1, img2, img3, claim):
+        imgs = [x for x in (img1, img2, img3) if x]
         if len(imgs) < 2:
             raise gr.Error("请至少上传 2 张图片。")
         try:
@@ -179,7 +179,10 @@ def build_ui(assistant: FakeNewsVerificationAssistant) -> gr.Blocks:
                 with gr.Column(scale=5):
                     news_text = gr.Textbox(label="新闻文本", lines=10, placeholder="粘贴新闻标题/正文…")
                     question = gr.Textbox(label="核查问题（可选）", value="这条新闻可信吗？为什么？")
-                    gallery = gr.Gallery(label="配图（可多张）", columns=3, height=240, type="filepath")
+                    gallery = gr.Gallery(
+                        label="配图（可多张，可一次选多张或继续添加）",
+                        columns=3, height=240, type="filepath", interactive=True,
+                    )
                     video = gr.Video(label="短视频（可选，自动均匀抽帧）")
                     with gr.Row():
                         btn = gr.Button("开始核查", variant="primary")
@@ -201,22 +204,27 @@ def build_ui(assistant: FakeNewsVerificationAssistant) -> gr.Blocks:
                 fill.click(lambda: (example["text"], [example["image"]]), None, [news_text, gallery])
 
         with gr.Tab("多图对比"):
-            gr.Markdown("上传 2 张及以上声称与**同一事件**相关的图片，判断它们是否真的一致。")
+            gr.Markdown("分别上传至少 2 张声称与**同一事件**相关的图片，判断它们是否真的一致。")
             with gr.Row():
                 with gr.Column():
-                    cmp_gallery = gr.Gallery(label="待对比图片", columns=3, height=280, type="filepath")
+                    with gr.Row():
+                        cmp_img1 = gr.Image(label="图1", type="filepath", height=220)
+                        cmp_img2 = gr.Image(label="图2", type="filepath", height=220)
+                    cmp_img3 = gr.Image(label="图3（可选）", type="filepath", height=180)
                     cmp_claim = gr.Textbox(label="相关主张（可选）", lines=3,
                                            placeholder="例如：这些照片均拍摄于 2025 年 6 月洱源地震现场")
                     cmp_btn = gr.Button("对比", variant="primary")
                 cmp_out = gr.Markdown(label="对比结果")
-            cmp_btn.click(compare, [cmp_gallery, cmp_claim], cmp_out)
+            cmp_btn.click(compare, [cmp_img1, cmp_img2, cmp_img3, cmp_claim], cmp_out)
 
         with gr.Tab("图表/图像问答"):
             gr.Markdown("通用视觉问答（图表理解、文档截图、视频帧推理等），使用无核查人设的通用提示词。")
             with gr.Row():
                 with gr.Column():
                     g_q = gr.Textbox(label="问题", lines=3, placeholder="例如：柱状图中 2020 年比 2019 年增长了多少？")
-                    g_gallery = gr.Gallery(label="图像", columns=3, height=240, type="filepath")
+                    g_gallery = gr.Gallery(
+                        label="图像（可多张）", columns=3, height=240, type="filepath", interactive=True,
+                    )
                     g_video = gr.Video(label="视频（可选）")
                     g_btn = gr.Button("提问", variant="primary")
                 g_out = gr.Markdown(label="回答")
