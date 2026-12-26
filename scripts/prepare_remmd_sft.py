@@ -2,9 +2,10 @@
 把 ReMMDBench 预留中文样本整理成可蒸馏 / 可训练的 train/val。
 
 默认读取 data/remmd/reserved_train.jsonl，绝不使用 extra_test 的 20 条。
+同时把 extra_test 的配图数量截到与训练相同的上限，保证评测输入一致。
 
-  python scripts/prepare_remmd_sft.py
-  python scripts/prepare_remmd_sft.py --answers data/teacher_remmd/answers.jsonl --teacher-only
+  python scripts/prepare_remmd_sft.py --max-images 2
+  python scripts/prepare_remmd_sft.py --max-images 2 --answers data/teacher_remmd2/answers.jsonl --teacher-only
 """
 
 from __future__ import annotations
@@ -62,6 +63,27 @@ def _clean_row(row: Dict[str, Any], max_images: int, max_text_chars: int) -> Opt
     meta["n_images_kept"] = len(images)
     item["meta"] = meta
     return item
+
+
+def _cap_extra_test(max_images: int) -> int:
+    extra_path = ROOT / "data" / "remmd" / "extra_test.jsonl"
+    full_path = ROOT / "data" / "remmd" / "extra_test_full.jsonl"
+    if extra_path.is_file() and not full_path.is_file():
+        full_path.write_text(extra_path.read_text(encoding="utf-8"), encoding="utf-8")
+    src = full_path if full_path.is_file() else extra_path
+    if not src.is_file():
+        return 0
+    rows = []
+    for row in read_jsonl(src):
+        item = dict(row)
+        images = list(row.get("images") or [])[:max_images]
+        item["images"] = images
+        meta = dict(row.get("meta") or {})
+        meta["n_images_kept"] = len(images)
+        item["meta"] = meta
+        rows.append(item)
+    _write_jsonl(extra_path, rows)
+    return len(rows)
 
 
 def _split(rows: List[Dict[str, Any]], val_ratio: float, seed: int) -> Dict[str, List[Dict[str, Any]]]:
@@ -123,7 +145,7 @@ def main() -> None:
     p.add_argument("--out-dir", default="data/remmd")
     p.add_argument("--val-ratio", type=float, default=0.15)
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--max-images", type=int, default=4, help="T4 训练时每条最多保留几张图")
+    p.add_argument("--max-images", type=int, default=2, help="T4 训练时每条最多保留几张图")
     p.add_argument("--max-text-chars", type=int, default=1500)
     p.add_argument("--answers", default="", help="教师答案 jsonl；提供后写入 train/val")
     p.add_argument("--teacher-only", action="store_true", help="丢弃没有教师答案的样本")
@@ -179,6 +201,7 @@ def main() -> None:
         "held_out_extra_test": len(extra_ids),
         "note": "extra_test 的 20 条不会进入 train/val。",
     }
+    stats["extra_test_capped"] = _cap_extra_test(args.max_images)
     (out_dir / "sft_stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(stats, ensure_ascii=False, indent=2))
 

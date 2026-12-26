@@ -36,6 +36,15 @@ def main() -> None:
     if missing:
         raise SystemExit("缺少文件，请先完成蒸馏并合并教师答案：\n" + "\n".join(missing))
 
+    for path in needed[:2]:
+        sources = []
+        with path.open(encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    sources.append((json.loads(line).get("meta") or {}).get("answer_source"))
+        if not sources or any(s == "bootstrap_template" for s in sources):
+            raise SystemExit(f"{path.name} 仍是模板答案，请先蒸馏并合并教师答案后再打包。")
+
     image_rels = []
     for path in needed[:3]:
         image_rels.extend(_ids_and_images(path))
