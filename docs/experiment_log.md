@@ -59,5 +59,9 @@
 ## 第十八周（2026-12-25 起）
 - 第十七周 Kaggle 会话已清空：r=32 适配器与当时 `outputs/eval` 未成功下载；指标以本文件表格为准。
 - 本地保留 `artifacts/adapter_teacher.zip`（r=16 首次教师数据训练，**不是**消融最优 r=32）。
-- 本周任务：重训 r=32 → 立刻 zip → ChartQA（基座 vs r=32）→ Demo/报告。
-- ChartQA 结果：待填。
+- 2026-12-26：重训 r=32 并下载到 `artifacts/r32/lora_adapter`（`r=32`, `alpha=64`）。
+- ChartQA test 子集 n=100、seed=42、relaxed accuracy：
+  - 基座 3B：65%
+  - QLoRA r=32：62%
+  - 下降 3 个百分点；100 条上约等于 3 题，不能写成灾难性遗忘。抽看预测仍是短答案（数字/Yes/No），没有改成核查五段格式。
+- 待做：真实 VLM Demo、报告正文。

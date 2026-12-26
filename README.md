@@ -137,7 +137,7 @@ assets/figures/architecture.md
 | 教师蒸馏推理链 | ✅ `qwen3.8-flash`，train 81 / val 16；抽检 24 条未发现幻觉 |
 | 3B 上的 4bit QLoRA 训练与重载 | ✅ Kaggle T4 已跑通（r=8/16/32；投影层需 fp16 加载） |
 | 基线 / 微调 / 消融 | ✅ 见下表与 `docs/experiment_log.md` |
-| ChartQA 保留性评测 | ⏳ 第十八周进行中 |
+| ChartQA 保留性评测 | ✅ n=100：基座 65% → r=32 62%（轻微下降，未见灾难性遗忘） |
 | LLM-as-Judge 与人工一致性 | ⏳ 可选加分项 |
 
 ### 主结果（test 57，正类=虚假）
@@ -153,8 +153,8 @@ assets/figures/architecture.md
 
 ### 路线图
 
-1. ChartQA 子集：对比基座 3B 与 QLoRA r=32 的 relaxed accuracy。
-2. 持久化 r=32 适配器，用真实 VLM 录 Demo。
+1. 用 `artifacts/r32/lora_adapter` 跑真实 VLM Demo 并录屏。
+2. 撰写课程报告（方法、实验表、ChartQA、局限）。
 3. 可选：独立 Judge / 人工一致性；扩充数据；NewsCLIPpings 英文子集。
 
 ## 参考
