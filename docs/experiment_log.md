@@ -24,7 +24,8 @@
 ---
 
 ## 数据
-- 来源：`sample_data/`（图文新闻，label 0=真实，1=虚假）
+- 来源：`sample_data/`（自建图文新闻，借助生成式模型构造，label 0=真实，1=虚假）
+- 早期拉取的 500 条 VLDBench 英文样本未用于正式训练
 - 教师蒸馏：`qwen3.8-flash`（百炼国际站 OpenAI 兼容接口），标签条件式生成，五段结构
   - 101 条 train+val 中：接受 97，被拒 2（教师判断与标签不一致），接口内容审核拦截 2
   - 最终：train 81 / val 16 / test 57（test 保留模板答案，仅用于标签评测）
@@ -33,6 +34,8 @@
 
 ## 训练
 - Qwen2.5-VL-3B-Instruct，默认 QLoRA（4bit NF4），仅语言模型，3 epoch，max_pixels=301056，Kaggle T4 fp16
+- LoRA 作用于语言模型的注意力层与 MLP 层：q/k/v/o_proj、gate/up/down_proj
+- r=16 训练记录：train loss 1.87 → 1.08，eval_loss 1.264
 - 训练投影层时自动禁用 4bit（fp16 全量加载），因 modules_to_save(merger) 与 4bit 不兼容
 - 适配器在会话 `/kaggle/working/...`；**会话结束可能丢失，请 zip 下载或 Save Version**
 
@@ -50,7 +53,7 @@
 ### 消融结论（可写进报告）
 1. **微调远强于提示词工程**：格式提示后准确率仍约 33%，最好的 LoRA（r=32）约 89.5%。
 2. **LoRA 秩**：r=32 ≥ r=8 ≥ r=16（测试集仅 57 条，r=8/16/32 差距可能落在噪声内；主结论取 r=32 为最优配置）。
-3. **投影层**：r=16+projector 全面弱于同秩纯 LoRA，本数据规模下不值得训 merger。
+3. **投影层**：r=16+projector 的分类指标弱于同秩纯 LoRA，本数据规模下不值得训 merger。该组使用 fp16 加载，与 4bit 对照组存在精度差异。
 4. **r=32 召回很高（96.7%）**：更敢判“虚假”；报告里提一下 precision/recall 权衡。
 5. Judge 分与分类指标不完全同向（r=8 Judge 偏低但 Acc 不低）；不要只靠 Judge 选模型。
 
@@ -64,4 +67,12 @@
   - 基座 3B：65%
   - QLoRA r=32：62%
   - 下降 3 个百分点；100 条上约等于 3 题，不能写成灾难性遗忘。抽看预测仍是短答案（数字/Yes/No），没有改成核查五段格式。
-- 待做：真实 VLM Demo、报告正文。
+- ReMMDBench 中文样本泛化预实验：
+  - 中文样本 151 条；True / Mostly True 记为真实，False / Mostly False 记为虚假，30 条 Mixture 不纳入
+  - extra_test 20 条（真实 10 / 虚假 10，seed=42），不参与训练；其余 101 条预留用于重训
+  - 原 r=32：准确率 55%，F1 18.2%
+  - 每条最多 4 图重训（train 78 / val 16）：准确率 50%，F1 16.7%
+  - 每条最多 2 图重训（train 79 / val 16）：准确率 50%，F1 37.5%
+  - 结论：原测试集上的 89.5% 不能直接外推到公开数据；正式模型仍为原 r=32
+- 真实 VLM Demo：`notebooks/kaggle_demo.ipynb` 在 Kaggle T4 加载 r=32 适配器，已录制载入样例、真实新闻、虚假新闻三段核查过程；多图对比改为图1/图2/图3 独立上传（`3cfbb29`）
+- 待做：报告正文；补录多图对比与图表问答。

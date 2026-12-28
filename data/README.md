@@ -2,7 +2,7 @@
 
 ## 原始数据（二分类）
 
-仓库内 `sample_data/{train,val,test}/{0,1}/sample*/{text.txt, image*}`，0=真实，1=虚假。
+仓库内 `sample_data/{train,val,test}/{0,1}/sample*/{text.txt, image*}`，0=真实，1=虚假。样本为自建数据，借助生成式模型构造。
 
 ## 指令数据（助手微调）
 
@@ -32,6 +32,7 @@ python scripts/prepare_instruct_data.py --answers data/teacher/answers.jsonl --t
 ## 可选数据集
 
 ```bash
-python scripts/prepare_vldbench.py --num-samples 500   # VLDBench（输出到 data/vldbench/，已 .gitignore）
-python scripts/prepare_chartqa.py --num-samples 300    # ChartQA 子集，用于混合训练 / 防遗忘（data/chartqa/）
+python scripts/prepare_vldbench.py --num-samples 500   # VLDBench 英文样本，未用于正式训练（data/vldbench/，已 .gitignore）
+python scripts/prepare_chartqa.py --num-samples 300    # ChartQA 训练子集，正式实验未使用（data/chartqa/）
+python scripts/prepare_remmd.py                        # ReMMDBench 中文样本，用于泛化预实验（data/remmd/）
 ```
